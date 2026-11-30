@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,8 +37,24 @@ type releaseMetadata struct {
 	BuildTime string `json:"buildTime"`
 }
 
+func metadataOrDefault(raw, fallback string) string {
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}
+
 func getReleaseMetadata() releaseMetadata {
-	return releaseMetadata{Version: version, GitCommit: gitCommit, BuildTime: buildTime}
+	return releaseMetadata{
+		Version:   metadataOrDefault(version, "dev"),
+		GitCommit: metadataOrDefault(gitCommit, "unknown"),
+		BuildTime: metadataOrDefault(buildTime, "unknown"),
+	}
+}
+
+func logReleaseMetadata() {
+	metadata := getReleaseMetadata()
+	log.Printf("Release metadata: version=%s git_commit=%s build_time=%s", metadata.Version, metadata.GitCommit, metadata.BuildTime)
 }
 
 // RouterDeps menampung seluruh dependency terpusat untuk konfigurasi router Gin.
@@ -264,8 +281,7 @@ func main() {
 	db := config.ConnectDB()
 	migrations.RunMigrations(db)
 	r := setupRouter(db)
-	metadata := getReleaseMetadata()
-	log.Printf("Release metadata: version=%s git_commit=%s build_time=%s", metadata.Version, metadata.GitCommit, metadata.BuildTime)
+	logReleaseMetadata()
 
 	port := config.GetEnv("PORT", "8080")
 	srv := &http.Server{

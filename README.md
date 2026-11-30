@@ -54,6 +54,8 @@ templates/     # login.html & books.html
 | `ALLOWED_ORIGINS` | **Ya** (eksplisit HTTPS origin) | Daftar origin frontend yang diizinkan CORS (pisahkan koma, wajib `https://...` di production). |
 | `TRUSTED_PROXIES` | **Ya** (saat di balik proxy) | Daftar CIDR reverse proxy tepercaya (`172.30.0.10/32` pada `docker-compose.yml`). |
 | `APP_DOMAIN`, `ACME_EMAIL` | **Ya** (Docker production) | Domain publik aplikasi dan email ACME untuk terminasi TLS Caddy pada reverse proxy. |
+| `APP_IMAGE` | **Ya** (Docker production) | Referensi image rilis eksplisit (`gin-books-api:<VERSION>-<GIT_SHA>` untuk traceability konvensi atau `<repo>@sha256:<digest>` untuk identitas immutable berbasis konten; bukan `:latest`). |
+| `COMPOSE_PROJECT_NAME` | Opsional (override) | Override nama proyek Compose. Default bawaan sudah ditetapkan literal: `gin-books` (`docker-compose.yml`) dan `gin-books-dev` (`docker-compose.dev.yml`). Jangan diaktifkan di `.env` saat menjalankan stack development agar isolasi proyek tidak tertimpa. |
 | `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD` | Opsional (bootstrap awal) | Kredensial eksplisit pembuatan akun Admin pertama di production. |
 
 ## Development Environment (Lokal)
@@ -62,7 +64,7 @@ Untuk pengembangan lokal (`GIN_MODE=debug` / default):
 - `JWT_SECRET` dan `SESSION_SECRET` akan dibuat acak sementara di memori bila belum diset (khusus dev/test).
 - `COOKIE_SECURE` default `false` agar dapat diuji pada `http://localhost:8080`.
 - Pada DB lokal kosong di luar `GIN_MODE=release`, migrasi otomatis membuat 2 akun contoh **khusus development** (`admin` / `admin123` dan `lyson` / `password123`). **Kredensial ini tidak pernah dibuat pada `GIN_MODE=release`.**
-- Untuk menjalankan stack Docker khusus development (HTTP localhost & PostgreSQL terikat loopback `127.0.0.1:5432` saja, terpisah dari production):
+- Untuk menjalankan stack Docker khusus development (nama proyek default `gin-books-dev`, HTTP localhost & PostgreSQL terikat loopback `127.0.0.1:5432` saja, terpisah dari production `gin-books`; biarkan `COMPOSE_PROJECT_NAME` tidak aktif di `.env` lokal):
   ```bash
   docker compose -f docker-compose.dev.yml up -d --build
   ```
@@ -81,23 +83,40 @@ go run .
 
 ### Prasyarat DNS, TLS & Environment
 1. Arahkan DNS record `A` / `AAAA` untuk `APP_DOMAIN` ke IP publik server tujuan dan pastikan firewall hanya membuka port `80` dan `443` (port `5432` dan `8080` tidak dibuka ke publik).
-2. Salin template konfigurasi dan isi seluruh variabel wajib (`DB_PASSWORD`, `JWT_SECRET`, `SESSION_SECRET`, `APP_DOMAIN`, `ACME_EMAIL`, `ALLOWED_ORIGINS=https://<APP_DOMAIN>`, `TRUSTED_PROXIES=172.30.0.10/32`):
+2. Salin template konfigurasi dan isi seluruh variabel wajib (`APP_IMAGE=gin-books-api:<VERSION>-<GIT_SHA>` atau digest `@sha256:...`, `DB_PASSWORD`, `JWT_SECRET`, `SESSION_SECRET`, `APP_DOMAIN`, `ACME_EMAIL`, `ALLOWED_ORIGINS=https://<APP_DOMAIN>`, `TRUSTED_PROXIES=172.30.0.10/32`). Biarkan `COMPOSE_PROJECT_NAME` tetap terkomentar kecuali memang perlu override nama proyek default (`gin-books` untuk production, `gin-books-dev` untuk development):
    ```bash
    cp .env.example .env
    ```
    *(File `.env` dan `.env.*` diabaikan oleh `.gitignore` dan `.dockerignore` agar tidak masuk ke Git maupun Docker build context).*
    Jika memakai sertifikat TLS kustom (non-ACME), sesuaikan direktif `tls` pada `deploy/caddy/Caddyfile` dan mount berkas sertifikat secara read-only.
 
-### Menjalankan, Memeriksa & Menghentikan Deployment
-- **Mulai deployment production:**
+### Membangun Image Rilis Immutable & Menjalankan Deployment
+`docker-compose.yml` **tidak** melakukan rebuild otomatis (`build: .`) di production dan mewajibkan `APP_IMAGE` eksplisit agar tag rilis sebelumnya tetap tersimpan dan tidak tertimpa secara diam-diam.
+
+- **Bangun image rilis immutable dengan metadata versi (`VERSION`, `GIT_COMMIT`, `BUILD_TIME`):**
   ```bash
-  docker compose up -d --build
+  VERSION="v1.0.0"
+  GIT_COMMIT="$(git rev-parse --short=12 HEAD)"
+  BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  APP_IMAGE="gin-books-api:${VERSION}-${GIT_COMMIT}"
+
+  docker build \
+    --build-arg "VERSION=${VERSION}" \
+    --build-arg "GIT_COMMIT=${GIT_COMMIT}" \
+    --build-arg "BUILD_TIME=${BUILD_TIME}" \
+    -t "${APP_IMAGE}" .
   ```
-  `docker-compose.yml` menolak start apabila `DB_PASSWORD`, `JWT_SECRET`, `SESSION_SECRET`, `ALLOWED_ORIGINS`, `APP_DOMAIN`, atau `ACME_EMAIL` belum terisi.
-- **Verifikasi status container & endpoint kesehatan:**
+  *(Jangan gunakan tag mutable seperti `:latest` sebagai referensi rilis production. Tag berbasis versi+Git SHA seperti `v1.0.0-<git-sha>` memberi traceability secara konvensi, tetapi secara teknis masih dapat ditimpa dan bukan immutable secara struktural; untuk identitas image berbasis konten yang immutable secara struktural, gunakan referensi digest registry `<image>@sha256:<digest>` — `APP_IMAGE` pada `docker-compose.yml` mendukung keduanya.)*
+- **Mulai deployment production dengan `APP_IMAGE` eksplisit di `.env`:**
+  ```bash
+  docker compose up -d
+  ```
+  `docker-compose.yml` menolak start apabila `APP_IMAGE`, `DB_PASSWORD`, `JWT_SECRET`, `SESSION_SECRET`, `ALLOWED_ORIGINS`, `APP_DOMAIN`, atau `ACME_EMAIL` belum terisi, serta menetapkan nama proyek default `gin-books` (terpisah dari `gin-books-dev` pada `docker-compose.dev.yml`, dan tetap mendukung override native via `COMPOSE_PROJECT_NAME` atau `-p` bila diperlukan) agar volume persisten (`pgdata`, `pdf_uploads`, `caddy_data`, `caddy_config`) konsisten lintas direktori checkout.
+- **Verifikasi status container, versi rilis, & endpoint kesehatan:**
   ```bash
   docker compose ps
-  curl -I "https://${APP_DOMAIN}/health"
+  curl -fsS "https://${APP_DOMAIN}/version"
+  curl -fsS "https://${APP_DOMAIN}/health"
   ```
 - **Periksa log proxy dan aplikasi:**
   ```bash

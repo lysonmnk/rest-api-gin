@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"log"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -707,21 +708,63 @@ func TestHealth(t *testing.T) {
 func TestReleaseMetadataDefaultsAndEndpoint(t *testing.T) {
 	oldVersion, oldCommit, oldTime := version, gitCommit, buildTime
 	t.Cleanup(func() { version, gitCommit, buildTime = oldVersion, oldCommit, oldTime })
-	version, gitCommit, buildTime = "dev", "unknown", "unknown"
+
+	// 1. Verify actual unmodified package-level default initializers before any mutation.
+	if oldVersion != "dev" || oldCommit != "unknown" || oldTime != "unknown" {
+		t.Fatalf("unexpected package default initializers: version=%q gitCommit=%q buildTime=%q", oldVersion, oldCommit, oldTime)
+	}
 	if got := getReleaseMetadata(); got != (releaseMetadata{Version: "dev", GitCommit: "unknown", BuildTime: "unknown"}) {
 		t.Fatalf("default metadata = %+v", got)
 	}
+
+	// 2. Verify empty/whitespace-only metadata normalizes safely back to defaults.
+	version, gitCommit, buildTime = "", "   ", "\t"
+	if got := getReleaseMetadata(); got != (releaseMetadata{Version: "dev", GitCommit: "unknown", BuildTime: "unknown"}) {
+		t.Fatalf("empty fallback metadata = %+v", got)
+	}
+
+	// 3. Verify injected metadata and /version endpoint contract & headers.
 	version, gitCommit, buildTime = "1.2.3", "abc123", "2026-11-30T00:00:00Z"
 	got := getReleaseMetadata()
 	if got.Version != "1.2.3" || got.GitCommit != "abc123" || got.BuildTime != "2026-11-30T00:00:00Z" {
 		t.Fatalf("injected metadata = %+v", got)
 	}
+
 	r := setupRouterWithRepos(testUsers, testBooks)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/version", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("/version status = %d, want 200", w.Code)
 	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("/version Content-Type = %q, want application/json*", ct)
+	}
+	if gotHeader := w.Header().Get("X-Content-Type-Options"); gotHeader != "nosniff" {
+		t.Fatalf("/version X-Content-Type-Options = %q, want nosniff", gotHeader)
+	}
+	if gotHeader := w.Header().Get("X-Frame-Options"); gotHeader != "DENY" {
+		t.Fatalf("/version X-Frame-Options = %q, want DENY", gotHeader)
+	}
+	if gotHeader := w.Header().Get("Referrer-Policy"); gotHeader != "strict-origin-when-cross-origin" {
+		t.Fatalf("/version Referrer-Policy = %q, want strict-origin-when-cross-origin", gotHeader)
+	}
+	if w.Header().Get("Permissions-Policy") == "" || w.Header().Get("Content-Security-Policy") == "" {
+		t.Fatalf("/version missing expected security headers: Permissions-Policy=%q CSP=%q",
+			w.Header().Get("Permissions-Policy"), w.Header().Get("Content-Security-Policy"))
+	}
+
+	// Assert exact JSON key set (no unexpected/extra fields).
+	var raw map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("/version invalid JSON: %v", err)
+	}
+	if len(raw) != 3 {
+		t.Fatalf("/version JSON key count = %d (%v), want exactly 3", len(raw), raw)
+	}
+	if raw["version"] != "1.2.3" || raw["gitCommit"] != "abc123" || raw["buildTime"] != "2026-11-30T00:00:00Z" {
+		t.Fatalf("/version JSON fields = %+v", raw)
+	}
+
 	var response releaseMetadata
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response != got {
 		t.Fatalf("/version response = %+v, err=%v", response, err)
@@ -729,6 +772,31 @@ func TestReleaseMetadataDefaultsAndEndpoint(t *testing.T) {
 	for _, forbidden := range []string{"secret", "database", "password", "C:\\"} {
 		if strings.Contains(strings.ToLower(w.Body.String()), strings.ToLower(forbidden)) {
 			t.Fatalf("/version exposed unexpected sensitive marker %q", forbidden)
+		}
+	}
+}
+
+func TestLogReleaseMetadata(t *testing.T) {
+	oldVersion, oldCommit, oldTime := version, gitCommit, buildTime
+	oldOut := log.Writer()
+	t.Cleanup(func() {
+		version, gitCommit, buildTime = oldVersion, oldCommit, oldTime
+		log.SetOutput(oldOut)
+	})
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	version, gitCommit, buildTime = "1.2.3", "abc1234", "2026-11-30T14:30:00Z"
+	logReleaseMetadata()
+
+	logged := buf.String()
+	want := "Release metadata: version=1.2.3 git_commit=abc1234 build_time=2026-11-30T14:30:00Z"
+	if !strings.Contains(logged, want) {
+		t.Fatalf("startup log = %q, want substring %q", logged, want)
+	}
+	for _, forbidden := range []string{"secret", "password", "token"} {
+		if strings.Contains(strings.ToLower(logged), forbidden) {
+			t.Fatalf("startup log exposed unexpected sensitive marker %q", forbidden)
 		}
 	}
 }

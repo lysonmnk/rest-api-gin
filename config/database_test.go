@@ -335,6 +335,102 @@ func TestRepoHygiene_GitIgnoreDockerComposeAndEnvExample(t *testing.T) {
 	if !strings.Contains(caddyfile, "reverse_proxy app:8080") || !strings.Contains(caddyfile, "{$APP_DOMAIN}") {
 		t.Fatalf("deploy/caddy/Caddyfile tidak memuat konfigurasi proxy HTTPS yang diharapkan")
 	}
+
+	// 4. Pastikan konfigurasi rilis production (REL-01 & REL-07) mewajibkan APP_IMAGE eksplisit,
+	// tidak melakukan build lokal diam-diam, menetapkan project name literal & GIN_MODE=release, dan terpisah dari dev.
+	extractTopLevelComposeName := func(content string) (string, bool) {
+		for _, rawLine := range strings.Split(content, "\n") {
+			line := strings.TrimRight(rawLine, "\r")
+			if strings.HasPrefix(line, "name:") {
+				return strings.TrimSpace(strings.TrimPrefix(line, "name:")), true
+			}
+		}
+		return "", false
+	}
+
+	prodProjectName, ok := extractTopLevelComposeName(compose)
+	if !ok || prodProjectName != "gin-books" || strings.Contains(prodProjectName, "${") {
+		t.Fatalf("docker-compose.yml production wajib memakai top-level literal name: gin-books, got %q (found=%v)", prodProjectName, ok)
+	}
+	for _, wantRelease := range []string{
+		"image: ${APP_IMAGE:?",
+		"GIN_MODE: release",
+	} {
+		if !strings.Contains(compose, wantRelease) {
+			t.Fatalf("docker-compose.yml production wajib memuat konfigurasi rilis %q", wantRelease)
+		}
+	}
+	for _, disallowedRelease := range []string{
+		"build: .",
+		":latest",
+		"APP_IMAGE:-",
+		"GIN_MODE: debug",
+	} {
+		if strings.Contains(compose, disallowedRelease) {
+			t.Fatalf("docker-compose.yml production tidak boleh mengandung konfigurasi mutable/dev %q", disallowedRelease)
+		}
+	}
+	hasActiveAppImage := false
+	for _, rawLine := range strings.Split(envExample, "\n") {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "COMPOSE_PROJECT_NAME=") {
+			t.Fatalf(".env.example tidak boleh mendefinisikan COMPOSE_PROJECT_NAME secara aktif (%q) karena menimpa isolasi docker-compose.dev.yml", trimmed)
+		}
+		if strings.HasPrefix(trimmed, "APP_IMAGE=gin-books-api:") {
+			hasActiveAppImage = true
+		}
+	}
+	if !hasActiveAppImage {
+		t.Fatalf(".env.example wajib mendokumentasikan APP_IMAGE=gin-books-api:<tag-versi-commit>")
+	}
+	if strings.Contains(envExample, "APP_IMAGE=gin-books-api:latest") || strings.Contains(envExample, "APP_IMAGE=gin-books-api:dev") {
+		t.Fatalf(".env.example tidak boleh memakai tag mutable :latest atau :dev pada APP_IMAGE")
+	}
+
+	devComposeBytes, err := os.ReadFile(filepath.Join(rootDir, "docker-compose.dev.yml"))
+	if err != nil {
+		t.Fatalf("gagal membaca docker-compose.dev.yml: %v", err)
+	}
+	devCompose := string(devComposeBytes)
+	devProjectName, ok := extractTopLevelComposeName(devCompose)
+	if !ok || devProjectName != "gin-books-dev" || strings.Contains(devProjectName, "${") {
+		t.Fatalf("docker-compose.dev.yml wajib memakai top-level literal name: gin-books-dev, got %q (found=%v)", devProjectName, ok)
+	}
+	if devProjectName == prodProjectName {
+		t.Fatalf("project name default development dan production tidak boleh sama: %q", devProjectName)
+	}
+	for _, wantDev := range []string{
+		"image: gin-books-api:dev",
+		"build: .",
+		"pgdata_dev",
+		"pdf_uploads_dev",
+	} {
+		if !strings.Contains(devCompose, wantDev) {
+			t.Fatalf("docker-compose.dev.yml wajib memuat pemisahan development %q", wantDev)
+		}
+	}
+
+	dockerfileBytes, err := os.ReadFile(filepath.Join(rootDir, "Dockerfile"))
+	if err != nil {
+		t.Fatalf("gagal membaca Dockerfile: %v", err)
+	}
+	dockerfile := string(dockerfileBytes)
+	for _, wantDocker := range []string{
+		"ARG VERSION=dev",
+		"ARG GIT_COMMIT=unknown",
+		"ARG BUILD_TIME=unknown",
+		"org.opencontainers.image.version=\"${VERSION}\"",
+		"org.opencontainers.image.revision=\"${GIT_COMMIT}\"",
+		"org.opencontainers.image.created=\"${BUILD_TIME}\"",
+		"USER app",
+	} {
+		if !strings.Contains(dockerfile, wantDocker) {
+			t.Fatalf("Dockerfile wajib memuat %q untuk traceability rilis & keamanan non-root", wantDocker)
+		}
+	}
 }
 
 func TestLoadAllowedOrigins_DevAndReleaseValidation(t *testing.T) {
