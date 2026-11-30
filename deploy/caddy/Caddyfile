@@ -1,0 +1,21 @@
+# Konfigurasi Reverse Proxy & Terminasi HTTPS/TLS Gin Books (Caddy v2)
+# Catatan:
+# - Pastikan DNS record A/AAAA untuk APP_DOMAIN menunjuk ke IP publik server sebelum memulai.
+# - Untuk TLS otomatis (Let's Encrypt / ZeroSSL), set APP_DOMAIN dan ACME_EMAIL pada environment.
+# - Jika memakai sertifikat TLS kustom (private CA / cloud origin cert), ganti blok email/ACME
+#   atau tambahkan direktif `tls /etc/caddy/certs/fullchain.pem /etc/caddy/certs/privkey.pem`
+#   dan mount direktori sertifikat ke container proxy secara read-only.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN} {
+	request_body {
+		max_size 16MB
+	}
+
+	reverse_proxy app:8080 {
+		header_up X-Real-IP {remote_host}
+	}
+}

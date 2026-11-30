@@ -1,0 +1,27 @@
+.git
+.vscode
+uploads
+backups
+restore-staging
+*.dump
+__pycache__
+*.pyc
+*.exe
+*.db
+graphify-out
+docs
+deploy
+docker-compose*.yml
+
+# Secrets & environment files (template .env.example tetap diizinkan)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.secret
+*credentials*.json
+*secret*.json

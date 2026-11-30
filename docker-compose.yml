@@ -1,0 +1,89 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib dikonfigurasi}
+      POSTGRES_DB: ${DB_NAME:-gin_books_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-gin_books_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8080"
+    environment:
+      PORT: 8080
+      GIN_MODE: ${GIN_MODE:-release}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD wajib dikonfigurasi}
+      DB_NAME: ${DB_NAME:-gin_books_db}
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib dikonfigurasi}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET wajib dikonfigurasi}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS wajib dikonfigurasi untuk production}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.0.10/32}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      UPLOAD_DIR: /app/uploads/pdfs
+    volumes:
+      - pdf_uploads:/app/uploads/pdfs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - backend
+      - edge
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN wajib dikonfigurasi}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL wajib dikonfigurasi}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.0.10
+
+networks:
+  backend:
+    internal: true
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/28
+
+volumes:
+  pgdata:
+  pdf_uploads:
+  caddy_data:
+  caddy_config:
