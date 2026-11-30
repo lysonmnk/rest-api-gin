@@ -25,6 +25,21 @@ import (
 
 var sessionSecret = config.GetSecret("SESSION_SECRET")
 
+// These variables can be set at build time with Go linker flags (-X main.version=...).
+var version = "dev"
+var gitCommit = "unknown"
+var buildTime = "unknown"
+
+type releaseMetadata struct {
+	Version   string `json:"version"`
+	GitCommit string `json:"gitCommit"`
+	BuildTime string `json:"buildTime"`
+}
+
+func getReleaseMetadata() releaseMetadata {
+	return releaseMetadata{Version: version, GitCommit: gitCommit, BuildTime: buildTime}
+}
+
 // RouterDeps menampung seluruh dependency terpusat untuk konfigurasi router Gin.
 type RouterDeps struct {
 	UserRepo         repository.UserRepository
@@ -118,6 +133,9 @@ func SetupRouter(deps RouterDeps) *gin.Engine {
 	loanHandler := handlers.NewLoanHandler(loanSvc)
 
 	// Health & Readiness Check
+	r.GET("/version", func(c *gin.Context) {
+		c.JSON(http.StatusOK, getReleaseMetadata())
+	})
 	r.GET("/health", func(c *gin.Context) {
 		if deps.DB != nil {
 			sqlDB, err := deps.DB.DB()
@@ -246,6 +264,8 @@ func main() {
 	db := config.ConnectDB()
 	migrations.RunMigrations(db)
 	r := setupRouter(db)
+	metadata := getReleaseMetadata()
+	log.Printf("Release metadata: version=%s git_commit=%s build_time=%s", metadata.Version, metadata.GitCommit, metadata.BuildTime)
 
 	port := config.GetEnv("PORT", "8080")
 	srv := &http.Server{

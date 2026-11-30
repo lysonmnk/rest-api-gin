@@ -704,6 +704,35 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestReleaseMetadataDefaultsAndEndpoint(t *testing.T) {
+	oldVersion, oldCommit, oldTime := version, gitCommit, buildTime
+	t.Cleanup(func() { version, gitCommit, buildTime = oldVersion, oldCommit, oldTime })
+	version, gitCommit, buildTime = "dev", "unknown", "unknown"
+	if got := getReleaseMetadata(); got != (releaseMetadata{Version: "dev", GitCommit: "unknown", BuildTime: "unknown"}) {
+		t.Fatalf("default metadata = %+v", got)
+	}
+	version, gitCommit, buildTime = "1.2.3", "abc123", "2026-11-30T00:00:00Z"
+	got := getReleaseMetadata()
+	if got.Version != "1.2.3" || got.GitCommit != "abc123" || got.BuildTime != "2026-11-30T00:00:00Z" {
+		t.Fatalf("injected metadata = %+v", got)
+	}
+	r := setupRouterWithRepos(testUsers, testBooks)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/version", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("/version status = %d, want 200", w.Code)
+	}
+	var response releaseMetadata
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response != got {
+		t.Fatalf("/version response = %+v, err=%v", response, err)
+	}
+	for _, forbidden := range []string{"secret", "database", "password", "C:\\"} {
+		if strings.Contains(strings.ToLower(w.Body.String()), strings.ToLower(forbidden)) {
+			t.Fatalf("/version exposed unexpected sensitive marker %q", forbidden)
+		}
+	}
+}
+
 func TestLoginSuccess(t *testing.T) {
 	resetData()
 	w := doPublicAuthPost(t, "POST", "/api/login", `{"username":"admin","password":"admin123"}`)
