@@ -41,7 +41,7 @@ func (s *LoanService) BorrowBook(userID uint, username, borrower string, bookID 
 	return s.loanRepo.BorrowAtomic(userID, username, borrower, bookID, days, MaxActiveLoansPerUser)
 }
 
-func (s *LoanService) ReturnBook(loanID, actorUserID uint, isAdmin bool) (*models.Loan, error) {
+func (s 	*LoanService) ReturnBook(loanID, actorUserID uint, isAdmin bool) (*models.Loan, error) {
 	if s.loanRepo == nil {
 		return nil, ErrLoanServiceUnavailable
 	}
