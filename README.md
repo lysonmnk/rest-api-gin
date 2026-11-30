@@ -91,6 +91,8 @@ go run .
    Jika memakai sertifikat TLS kustom (non-ACME), sesuaikan direktif `tls` pada `deploy/caddy/Caddyfile` dan mount berkas sertifikat secara read-only.
 
 ### Membangun Image Rilis Immutable & Menjalankan Deployment
+Prosedur lengkap rilis production, verifikasi pasca-deployment, rollback aplikasi, dan pengamanan data persisten tersedia pada [docs/runbooks/release-rollback.md](docs/runbooks/release-rollback.md).
+
 `docker-compose.yml` **tidak** melakukan rebuild otomatis (`build: .`) di production dan mewajibkan `APP_IMAGE` eksplisit agar tag rilis sebelumnya tetap tersimpan dan tidak tertimpa secara diam-diam.
 
 - **Bangun image rilis immutable dengan metadata versi (`VERSION`, `GIT_COMMIT`, `BUILD_TIME`):**
