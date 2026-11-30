@@ -5,14 +5,17 @@ import "time"
 // Book merepresentasikan entitas buku di database dan response API.
 type Book struct {
 	ID           uint      `json:"id" gorm:"primaryKey;autoIncrement"`
-	Title        string    `json:"title" binding:"required"`
-	Author       string    `json:"author" binding:"required"`
-	Category     string    `json:"category" gorm:"default:'Umum'"`
+	Title        string    `json:"title" binding:"required" gorm:"not null"`
+	Author       string    `json:"author" binding:"required" gorm:"not null"`
+	Category     string    `json:"category" gorm:"index;default:'Umum'"`
 	Description  string    `json:"description"`
-	ISBN         string    `json:"isbn"`
+	ISBN         string    `json:"isbn" gorm:"index"`
 	PublishYear  int       `json:"publish_year"`
-	Stock        int       `json:"stock"`
+	Stock        int       `json:"stock" gorm:"not null;default:0;check:stock >= 0"`
 	IsBookmarked bool      `json:"is_bookmarked" gorm:"default:false"`
+	PdfName      string    `json:"pdf_name"`
+	PdfSize      int64     `json:"pdf_size"`
+	PdfFile      string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at" gorm:"autoCreateTime"`
 }
 
@@ -29,6 +32,8 @@ type BookFilter struct {
 	Sort           string
 	BookmarkedOnly bool
 	LowStockOnly   bool
+	Page           int
+	Limit          int
 }
 
 // CategoryStat merepresentasikan jumlah buku per kategori.

@@ -4,38 +4,34 @@ import (
 	"bytes"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"net/http"
-	"sort"
+	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/lysonmnk/rest-api-gin/middleware"
 	"github.com/lysonmnk/rest-api-gin/models"
 	"github.com/lysonmnk/rest-api-gin/repository"
+	"github.com/lysonmnk/rest-api-gin/services"
 	"gorm.io/gorm"
 )
 
+const maxMultipartSlack = 64 << 10
+
 type BookHandler struct {
-	bookRepo repository.BookRepository
+	bookSvc  *services.BookService
+	userRepo repository.UserRepository
 }
 
-// NewBookHandler membuat instance baru BookHandler.
-func NewBookHandler(bookRepo repository.BookRepository) *BookHandler {
-	return &BookHandler{bookRepo: bookRepo}
-}
-
-func parseID(c *gin.Context) (uint, bool) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil || id == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"status":  "error",
-			"message": "ID tidak valid",
-		})
-		return 0, false
+// NewBookHandler membuat instance BookHandler berbasis BookService (dengan UserRepository opsional untuk validasi SSR).
+func NewBookHandler(bookSvc *services.BookService, userRepo ...repository.UserRepository) *BookHandler {
+	var ur repository.UserRepository
+	if len(userRepo) > 0 {
+		ur = userRepo[0]
 	}
-	return uint(id), true
+	return &BookHandler{bookSvc: bookSvc, userRepo: ur}
 }
 
 func bindBook(c *gin.Context) (models.Book, bool) {
@@ -64,6 +60,13 @@ func bindBook(c *gin.Context) (models.Book, bool) {
 		})
 		return models.Book{}, false
 	}
+	if len(input.Title) > 200 || len(input.Author) > 150 || len(input.Category) > 80 || len(input.ISBN) > 40 || len(input.Description) > 2000 {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Panjang teks melebihi batas yang diizinkan",
+		})
+		return models.Book{}, false
+	}
 	if input.Stock < 0 {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"status":  "error",
@@ -81,28 +84,21 @@ func bindBook(c *gin.Context) (models.Book, bool) {
 	return input, true
 }
 
-func respondBookLookupError(c *gin.Context, err error) {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{
-			"status":  "error",
-			"message": "Buku tidak ditemukan",
-		})
-		return
-	}
-	c.JSON(http.StatusInternalServerError, gin.H{
-		"status":  "error",
-		"message": "Terjadi kesalahan pada server",
-	})
-}
-
 func bookFilterFromQuery(c *gin.Context) models.BookFilter {
+	page, limit := parsePagination(c)
+	search := strings.TrimSpace(c.Query("q"))
+	if len(search) > 120 {
+		search = search[:120]
+	}
 	return models.BookFilter{
-		Author:         c.Query("author"),
-		Search:         c.Query("q"),
-		Category:       c.Query("category"),
-		Sort:           c.Query("sort"),
+		Author:         strings.TrimSpace(c.Query("author")),
+		Search:         search,
+		Category:       strings.TrimSpace(c.Query("category")),
+		Sort:           strings.TrimSpace(c.Query("sort")),
 		BookmarkedOnly: c.Query("bookmarked") == "true",
 		LowStockOnly:   c.Query("low_stock") == "true",
+		Page:           page,
+		Limit:          limit,
 	}
 }
 
@@ -118,9 +114,10 @@ func sanitizeCSVCell(v string) string {
 	}
 }
 
-// GetBooks mengembalikan daftar buku (filter ?author=, ?q=, ?category=, ?bookmarked=true, ?low_stock=true, ?sort=).
+// GetBooks mengembalikan daftar buku dengan filter dan paginasi opsional (?page=&limit=).
 func (h *BookHandler) GetBooks(c *gin.Context) {
-	books, err := h.bookRepo.FindAll(bookFilterFromQuery(c))
+	filter := bookFilterFromQuery(c)
+	books, total, err := h.bookSvc.ListBooks(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"status":  "error",
@@ -129,16 +126,22 @@ func (h *BookHandler) GetBooks(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	resp := gin.H{
 		"status": "success",
 		"count":  len(books),
+		"total":  total,
 		"data":   books,
-	})
+	}
+	if filter.Limit > 0 {
+		resp["page"] = filter.Page
+		resp["limit"] = filter.Limit
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
-// GetStats mengembalikan ringkasan metrik koleksi buku dan distribusi kategori.
+// GetStats mengembalikan ringkasan metrik koleksi buku dan distribusi kategori dari agregasi SQL.
 func (h *BookHandler) GetStats(c *gin.Context) {
-	books, err := h.bookRepo.FindAll(models.BookFilter{})
+	stats, err := h.bookSvc.GetStats()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"status":  "error",
@@ -147,43 +150,18 @@ func (h *BookHandler) GetStats(c *gin.Context) {
 		return
 	}
 
-	catMap := make(map[string]int)
-	stats := models.BookStats{TotalBooks: len(books)}
-	for _, b := range books {
-		stats.TotalStock += b.Stock
-		if b.IsBookmarked {
-			stats.BookmarkedCount++
-		}
-		if b.Stock <= 5 {
-			stats.LowStockCount++
-		}
-		cat := strings.TrimSpace(b.Category)
-		if cat == "" {
-			cat = "Umum"
-		}
-		catMap[cat]++
-	}
-
-	stats.Categories = make([]models.CategoryStat, 0, len(catMap))
-	for name, count := range catMap {
-		stats.Categories = append(stats.Categories, models.CategoryStat{Name: name, Count: count})
-	}
-	sort.Slice(stats.Categories, func(i, j int) bool {
-		if stats.Categories[i].Count != stats.Categories[j].Count {
-			return stats.Categories[i].Count > stats.Categories[j].Count
-		}
-		return stats.Categories[i].Name < stats.Categories[j].Name
-	})
-
 	c.JSON(http.StatusOK, gin.H{
 		"status": "success",
 		"data":   stats,
 	})
 }
 
-// ExportBooksCSV mengekspor katalog buku (termasuk filter aktif) ke berkas CSV yang aman dari formula injection.
+// ExportBooksCSV mengekspor katalog buku ke berkas CSV yang aman dari formula injection.
 func (h *BookHandler) ExportBooksCSV(c *gin.Context) {
-	books, err := h.bookRepo.FindAll(bookFilterFromQuery(c))
+	filter := bookFilterFromQuery(c)
+	filter.Page = 0
+	filter.Limit = 0
+	books, _, err := h.bookSvc.ListBooks(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"status":  "error",
@@ -194,7 +172,10 @@ func (h *BookHandler) ExportBooksCSV(c *gin.Context) {
 
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"ID", "Judul", "Penulis", "Kategori", "ISBN", "Tahun", "Stok", "Bookmark"})
+	if err := w.Write([]string{"ID", "Judul", "Penulis", "Kategori", "ISBN", "Tahun", "Stok", "Bookmark"}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal menyusun header CSV"})
+		return
+	}
 	for _, b := range books {
 		cat := strings.TrimSpace(b.Category)
 		if cat == "" {
@@ -204,7 +185,7 @@ func (h *BookHandler) ExportBooksCSV(c *gin.Context) {
 		if b.IsBookmarked {
 			bookmarkLabel = "Ya"
 		}
-		_ = w.Write([]string{
+		if err := w.Write([]string{
 			strconv.FormatUint(uint64(b.ID), 10),
 			sanitizeCSVCell(b.Title),
 			sanitizeCSVCell(b.Author),
@@ -213,7 +194,10 @@ func (h *BookHandler) ExportBooksCSV(c *gin.Context) {
 			strconv.Itoa(b.PublishYear),
 			strconv.Itoa(b.Stock),
 			bookmarkLabel,
-		})
+		}); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal menyusun baris CSV"})
+			return
+		}
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
@@ -235,7 +219,7 @@ func (h *BookHandler) GetBookByID(c *gin.Context) {
 		return
 	}
 
-	book, err := h.bookRepo.FindByID(id)
+	book, err := h.bookSvc.GetBook(id)
 	if err != nil {
 		respondBookLookupError(c, err)
 		return
@@ -254,7 +238,7 @@ func (h *BookHandler) CreateBook(c *gin.Context) {
 		return
 	}
 
-	if err := h.bookRepo.Create(&input); err != nil {
+	if err := h.bookSvc.CreateBook(&input); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"status":  "error",
 			"message": "Gagal menyimpan buku",
@@ -268,7 +252,7 @@ func (h *BookHandler) CreateBook(c *gin.Context) {
 	})
 }
 
-// UpdateBook memperbarui data buku.
+// UpdateBook memperbarui metadata buku secara selektif.
 func (h *BookHandler) UpdateBook(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -280,25 +264,9 @@ func (h *BookHandler) UpdateBook(c *gin.Context) {
 		return
 	}
 
-	book, err := h.bookRepo.FindByID(id)
+	book, err := h.bookSvc.UpdateBook(id, &input)
 	if err != nil {
 		respondBookLookupError(c, err)
-		return
-	}
-
-	book.Title = input.Title
-	book.Author = input.Author
-	book.Category = input.Category
-	book.Description = input.Description
-	book.ISBN = input.ISBN
-	book.PublishYear = input.PublishYear
-	book.Stock = input.Stock
-
-	if err := h.bookRepo.Update(book); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status":  "error",
-			"message": "Gagal memperbarui buku",
-		})
 		return
 	}
 
@@ -308,25 +276,16 @@ func (h *BookHandler) UpdateBook(c *gin.Context) {
 	})
 }
 
-// ToggleBookmark membalik status bookmark (simpan) sebuah buku.
+// ToggleBookmark membalik status bookmark buku secara atomik.
 func (h *BookHandler) ToggleBookmark(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
 		return
 	}
 
-	book, err := h.bookRepo.FindByID(id)
+	book, err := h.bookSvc.ToggleBookmark(id)
 	if err != nil {
 		respondBookLookupError(c, err)
-		return
-	}
-
-	book.IsBookmarked = !book.IsBookmarked
-	if err := h.bookRepo.Update(book); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status":  "error",
-			"message": "Gagal memperbarui bookmark buku",
-		})
 		return
 	}
 
@@ -336,7 +295,7 @@ func (h *BookHandler) ToggleBookmark(c *gin.Context) {
 	})
 }
 
-// AdjustStock menambah atau mengurangi stok buku berdasarkan delta tanpa mengizinkan stok negatif.
+// AdjustStock mengubah stok buku secara atomik tanpa mengizinkan stok negatif.
 func (h *BookHandler) AdjustStock(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -352,26 +311,16 @@ func (h *BookHandler) AdjustStock(c *gin.Context) {
 		return
 	}
 
-	book, err := h.bookRepo.FindByID(id)
+	book, err := h.bookSvc.AdjustStock(id, input.Delta)
 	if err != nil {
+		if errors.Is(err, repository.ErrInsufficientStock) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": err.Error(),
+			})
+			return
+		}
 		respondBookLookupError(c, err)
-		return
-	}
-
-	if book.Stock+input.Delta < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"status":  "error",
-			"message": "stok akhir tidak boleh negatif",
-		})
-		return
-	}
-
-	book.Stock += input.Delta
-	if err := h.bookRepo.Update(book); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status":  "error",
-			"message": "Gagal memperbarui stok buku",
-		})
 		return
 	}
 
@@ -381,47 +330,155 @@ func (h *BookHandler) AdjustStock(c *gin.Context) {
 	})
 }
 
-// DeleteBook menghapus buku berdasarkan ID.
+// UploadBookPDF mengunggah file PDF melalui streaming tanpa buffering penuh ke RAM.
+func (h *BookHandler) UploadBookPDF(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, services.MaxPDFSizeBytes+maxMultipartSlack)
+	fileHeader, err := c.FormFile("pdf")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{
+				"status":  "error",
+				"message": "Ukuran file PDF maksimal 15 MB",
+			})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "File PDF tidak ditemukan pada field 'pdf'",
+		})
+		return
+	}
+
+	if fileHeader.Size > services.MaxPDFSizeBytes {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Ukuran file PDF maksimal 15 MB",
+		})
+		return
+	}
+
+	src, err := fileHeader.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Gagal membaca file PDF yang diunggah",
+		})
+		return
+	}
+	defer src.Close()
+
+	book, err := h.bookSvc.SavePDFStream(id, fileHeader.Filename, src)
+	if err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			respondBookLookupError(c, err)
+		case errors.Is(err, services.ErrInvalidPDFHeader), errors.Is(err, services.ErrPDFTooLarge):
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal menyimpan file PDF"})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status": "success",
+		"data":   book,
+	})
+}
+
+// GetBookPDF menyajikan atau mengunduh file PDF milik buku.
+func (h *BookHandler) GetBookPDF(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	fullPath, displayName, err := h.bookSvc.ResolvePDF(id)
+	if err != nil {
+		if errors.Is(err, services.ErrPDFNotAttached) || errors.Is(err, services.ErrPDFFileMissing) {
+			c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+			return
+		}
+		respondBookLookupError(c, err)
+		return
+	}
+
+	disposition := "inline"
+	dl := strings.ToLower(strings.TrimSpace(c.Query("download")))
+	if dl == "1" || dl == "true" {
+		disposition = "attachment"
+	}
+
+	c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"; filename*=UTF-8''%s`, disposition, displayName, url.PathEscape(displayName)))
+	c.Header("Content-Type", "application/pdf")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.File(fullPath)
+}
+
+// DeleteBookPDF menghapus lampiran file PDF milik buku.
+func (h *BookHandler) DeleteBookPDF(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	book, err := h.bookSvc.DeletePDF(id)
+	if err != nil {
+		respondBookLookupError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status": "success",
+		"data":   book,
+	})
+}
+
+// DeleteBook menghapus buku berdasarkan ID jika tidak sedang dipinjam aktif.
 func (h *BookHandler) DeleteBook(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
 		return
 	}
 
-	rowsAffected, err := h.bookRepo.Delete(id)
+	rowsAffected, err := h.bookSvc.DeleteBook(id)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"status":  "error",
-			"message": "Gagal menghapus buku",
-		})
+		if errors.Is(err, services.ErrBookHasLoans) || errors.Is(err, services.ErrBookHasActiveLoans) || errors.Is(err, repository.ErrBookHasLoans) {
+			c.JSON(http.StatusConflict, gin.H{"status": "error", "message": err.Error()})
+			return
+		}
+		if errors.Is(err, gorm.ErrForeignKeyViolated) {
+			c.JSON(http.StatusConflict, gin.H{"status": "error", "message": services.ErrBookHasLoans.Error()})
+			return
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respondBookLookupError(c, err)
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal menghapus buku"})
 		return
 	}
-
 	if rowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{
-			"status":  "error",
-			"message": "Buku tidak ditemukan",
-		})
+		respondBookLookupError(c, gorm.ErrRecordNotFound)
 		return
 	}
 
 	c.Status(http.StatusNoContent)
 }
 
-// ShowBooksPage merender tampilan books.html hanya jika sesi aktif.
+// ShowBooksPage merender tampilan books.html hanya jika sesi/token tervalidasi terhadap database.
 func (h *BookHandler) ShowBooksPage(c *gin.Context) {
-	session := sessions.Default(c)
-	if session.Get("user_id") == nil {
-		// Periksa juga cookie JWT sebagai fallback
-		cookie, err := c.Cookie("auth_token")
-		if err != nil {
-			c.Redirect(http.StatusFound, "/login")
-			return
-		}
-		if _, err := middleware.ParseToken(cookie); err != nil {
-			c.Redirect(http.StatusFound, "/login")
-			return
-		}
+	user, cleanup, _, err := middleware.AuthenticateRequest(c, h.userRepo, false)
+	clearAuthCookies(c, cleanup)
+	if err != nil || user == nil {
+		c.Redirect(http.StatusFound, "/login")
+		return
 	}
 	c.File("templates/books.html")
 }

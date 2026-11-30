@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0A0A0C">
   <title>Masuk — Gin Books</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
@@ -10,607 +10,149 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --font-display: 'Bricolage Grotesque', 'Outfit', system-ui, sans-serif;
-      --font-body: 'Outfit', system-ui, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
-      --bg: #0A0A0C;
-      --surface: #141417;
-      --surface-elevated: #18181D;
-      --border: #272730;
-      --text: #FAFAFA;
-      --text-muted: #A1A1AA;
-      --ink: #111113;
-      --yellow: #FAD337;
-      --orange: #F15A24;
-      --pink: #F472B6;
-      --teal: #2DD4BF;
-      --danger-bg: #2A1215;
-      --danger-border: #7F1D1D;
-      --danger-text: #FCA5A5;
-      --success-bg: #0F291E;
-      --success-border: #14532D;
-      --success-text: #86EFAC;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    ::selection { background: var(--yellow); color: var(--ink); }
-    html { scrollbar-width: thin; scrollbar-color: #2D2D36 #0A0A0C; }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        transition-duration: 0.01ms !important;
-      }
-    }
-
-    body {
-      font-family: var(--font-body);
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      line-height: 1.5;
-    }
-
-    h1, h2, h3, .brand-wordmark {
-      font-family: var(--font-display);
-      text-wrap: balance;
-    }
-
-    .auth-shell {
-      width: 100%;
-      max-width: 1020px;
-      display: grid;
-      grid-template-columns: 1.12fr 0.95fr;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 26px;
-      overflow: hidden;
-      box-shadow: 0 32px 72px rgba(0, 0, 0, 0.65);
-    }
-
-    /* Left Showcase: Exact VOXIE Obsidian + Vibrant Editorial Bento System + Depth Parallax */
-    .showcase-pane {
-      background: var(--bg);
-      border-right: 1px solid var(--border);
-      padding: 32px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 24px;
-      position: relative;
-      overflow: hidden;
-      --px: 0px;
-      --py: 0px;
-    }
-
-    .showcase-pane::before {
-      content: '';
-      position: absolute;
-      inset: -24px;
-      background-image: radial-gradient(rgba(250, 211, 55, 0.14) 1px, transparent 1px);
-      background-size: 22px 22px;
-      transform: translate3d(calc(var(--px) * -0.5), calc(var(--py) * -0.5), 0);
-      pointer-events: none;
-      opacity: 0.55;
-    }
-
-    .showcase-pane > * {
-      position: relative;
-      z-index: 1;
-    }
-
-    .bento-hero svg {
-      transform: translate3d(var(--px), var(--py), 0);
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .brand-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-wordmark {
-      font-size: 19px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      text-transform: uppercase;
-      color: var(--text);
-    }
-
-    .showcase-copy h1 {
-      font-size: 30px;
-      font-weight: 800;
-      line-height: 1.12;
-      letter-spacing: -0.03em;
-      color: var(--text);
-      margin-bottom: 8px;
-    }
-
-    .showcase-copy p {
-      font-size: 14.5px;
-      color: var(--text-muted);
-      max-width: 40ch;
-    }
-
-    .bento-preview {
-      display: grid;
-      gap: 12px;
-    }
-
-    .bento-hero {
-      background: var(--yellow);
-      color: var(--ink);
-      border-radius: 20px;
-      padding: 20px 22px;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) 110px;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .bento-pill {
-      display: inline-block;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid rgba(17, 17, 19, 0.34);
-      color: var(--ink);
-      padding: 3px 9px;
-      border-radius: 999px;
-      margin-bottom: 10px;
-    }
-
-    .bento-hero h2 {
-      font-size: 21px;
-      font-weight: 800;
-      line-height: 1.15;
-      letter-spacing: -0.02em;
-      color: var(--ink);
-      margin-bottom: 12px;
-    }
-
-    .bento-chip-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--ink);
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 999px;
-    }
-
-    .bento-subgrid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    .bento-mini {
-      border-radius: 18px;
-      padding: 16px;
-      color: var(--ink);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 128px;
-    }
-
-    .bento-mini--orange { background: var(--orange); }
-    .bento-mini--teal { background: var(--teal); }
-
-    .bento-mini-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-    }
-
-    .bento-mini h3 {
-      font-size: 16px;
-      font-weight: 800;
-      line-height: 1.18;
-      letter-spacing: -0.02em;
-      color: var(--ink);
-      margin-top: 8px;
-    }
-
-    .bento-mini span.mini-meta {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--ink);
-    }
-
-    .showcase-status {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 11px 14px;
-      font-size: 12.5px;
-      color: var(--text-muted);
-    }
-
-    .status-dot {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      color: var(--text);
-      font-weight: 600;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-    }
-
-    .dot-indicator {
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      background: var(--yellow);
-      flex-shrink: 0;
-    }
-
-    /* Right Auth Form Panel */
-    .form-pane {
-      background: var(--surface);
-      padding: 36px 34px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-    }
-
-    .form-head { margin-bottom: 24px; }
-
-    .form-head h2 {
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--text);
-    }
-
-    .form-head p {
-      font-size: 14px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .alert-error {
-      background: var(--danger-bg);
-      border: 1px solid var(--danger-border);
-      color: var(--danger-text);
-      padding: 12px 14px;
-      border-radius: 12px;
-      font-size: 13.5px;
-      margin-bottom: 18px;
-      display: none;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .alert-success {
-      background: var(--success-bg);
-      border-color: var(--success-border);
-      color: var(--success-text);
-    }
-
-    .form-group { margin-bottom: 16px; }
-
-    .form-group label {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text);
-      margin-bottom: 7px;
-    }
-
-    .input-wrapper { position: relative; }
-
-    input[type="text"],
-    input[type="password"] {
-      width: 100%;
-      padding: 12px 14px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      font-size: 14.5px;
-      font-family: inherit;
-      color: var(--text);
-      outline: none;
-      transition: border-color 0.18s ease, box-shadow 0.18s ease;
-    }
-
-    input::placeholder { color: var(--text-muted); }
-
-    input:focus-visible,
-    button:focus-visible {
-      outline: 2px solid var(--yellow);
-      outline-offset: 2px;
-    }
-
-    .toggle-pwd {
-      position: absolute;
-      right: 8px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 36px;
-      height: 36px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: transparent;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      color: var(--text-muted);
-    }
-
-    .toggle-pwd:hover {
-      color: var(--text);
-      background: var(--surface-elevated);
-    }
-
-    .btn-login {
-      width: 100%;
-      min-height: 46px;
-      padding: 12px 18px;
-      background: var(--yellow);
-      color: var(--ink);
-      border: none;
-      border-radius: 999px;
-      font-size: 15px;
-      font-weight: 700;
-      font-family: inherit;
-      cursor: pointer;
-      margin-top: 8px;
-      transition: transform 0.15s ease, filter 0.15s ease;
-    }
-
-    .btn-login:hover {
-      filter: brightness(1.04);
-      transform: translateY(-1px);
-    }
-
-    .btn-login:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-      transform: none;
-    }
-
-    .mode-switch {
-      text-align: center;
-      margin-top: 16px;
-      font-size: 13.5px;
-      color: var(--text-muted);
-    }
-
-    .mode-switch button {
-      background: none;
-      border: none;
-      color: var(--yellow);
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-      font-size: 13.5px;
-      padding: 4px 6px;
-      border-radius: 6px;
-    }
-
-    /* Interactive VOXIE Ink Cartoon Companion */
-    .mascot-stage {
-      margin-top: 22px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px 16px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      cursor: pointer;
-      user-select: none;
-      transition: border-color 0.2s ease;
-    }
-
-    .mascot-stage:hover {
-      border-color: var(--yellow);
-    }
-
-    .mascot-frame {
-      width: 92px;
-      height: 76px;
-      border-radius: 12px;
-      background: var(--yellow);
-      border: 1px solid rgba(17, 17, 19, 0.2);
-      overflow: hidden;
-      flex-shrink: 0;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      --look-x: 0px;
-      --look-y: 0px;
-    }
-
-    .mascot-stage.is-hiding .mascot-frame {
-      background: var(--orange);
-    }
-
-    .mascot-stage.is-peeking .mascot-frame {
-      background: var(--teal);
-    }
-
-    .mascot-svg {
-      width: 88px;
-      height: 74px;
-      display: block;
-    }
-
-    @keyframes mascotFloat {
-      0%, 100% { transform: translate3d(0, 0, 0); }
-      50% { transform: translate3d(0, -2.5px, 0); }
-    }
-
-    @keyframes mascotWave {
-      0%, 100% { transform: rotate(0deg); }
-      35% { transform: rotate(-6deg); }
-      70% { transform: rotate(5deg); }
-    }
-
-    @keyframes mascotShake {
-      0%, 100% { transform: translate3d(0, 0, 0); }
-      25% { transform: translate3d(-4px, 0, 0); }
-      75% { transform: translate3d(4px, 0, 0); }
-    }
-
-    .mascot-head {
-      transform-origin: 44px 42px;
-      animation: mascotFloat 3.4s ease-in-out infinite;
-      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .mascot-stage.is-waving .mascot-head {
-      animation: mascotWave 0.55s ease-in-out 2;
-    }
-
-    .mascot-stage.is-confused .mascot-head {
-      animation: mascotShake 0.36s ease-in-out 2;
-    }
-
-    .mascot-stage.is-happy .mascot-head {
-      transform: translate3d(0, -4px, 0) scale(1.04);
-    }
-
-    .mascot-pupils {
-      transform: translate3d(var(--look-x), var(--look-y), 0);
-      transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .paw-left,
-    .paw-right {
-      transform: translate3d(0, 0, 0);
-      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    .mascot-stage.is-hiding .paw-left {
-      transform: translate3d(8px, -25px, 0);
-    }
-
-    .mascot-stage.is-hiding .paw-right {
-      transform: translate3d(-8px, -25px, 0);
-    }
-
-    .mascot-stage.is-peeking .paw-left {
-      transform: translate3d(8px, -25px, 0);
-    }
-
-    .mascot-stage.is-peeking .paw-right {
-      transform: translate3d(-6px, -11px, 0);
-    }
-
-    .mascot-copy {
-      min-width: 0;
-      display: grid;
-      gap: 3px;
-    }
-
-    .mascot-title {
-      font-family: var(--font-display);
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text);
-    }
-
-    .mascot-desc {
-      font-size: 12.5px;
-      color: var(--text-muted);
-      line-height: 1.4;
-      text-wrap: pretty;
-    }
-
-    @media (max-width: 840px) {
-      .auth-shell { grid-template-columns: 1fr; }
-      .showcase-pane { border-right: none; border-bottom: 1px solid var(--border); padding: 26px 22px; }
-      .form-pane { padding: 28px 22px; }
-    }
-
-    @media (max-width: 520px) {
-      .bento-hero { grid-template-columns: 1fr; }
-      .bento-subgrid { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/css/login.css">
 </head>
 <body>
   <main class="auth-shell">
     <section class="showcase-pane" aria-label="Pratinjau katalog Gin Books">
       <div>
-        <div class="brand-row" style="margin-bottom:22px;">
-          <img src="/static/gin-books-color.svg" width="32" height="32" alt="Logo Gin Books">
+        <div class="brand-row brand-row--login">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 256 256" fill="none">
+              <path class="brand-g-ring" fill="#FAFAFA" d="M 122 34 A 100 100 0 0 1 208.6 84 L 165.3 109 A 50 50 0 1 0 170.3 147 H 122 V 114 H 220 A 100 100 0 0 1 222 134 A 100 100 0 1 1 122 34 Z"/>
+              <path class="brand-g-fold" fill="#FAD337" d="M 186 24 H 226 A 8 8 0 0 1 234 32 V 72 L 186 24 Z"/>
+            </svg>
+          </span>
           <span class="brand-wordmark">Gin Books</span>
         </div>
 
-        <div class="showcase-copy" style="margin-bottom:20px;">
+        <div class="showcase-copy showcase-copy--compact">
           <h1>Kelola koleksi buku dalam satu ruang kerja.</h1>
-          <p>Pencarian instan, pantau pergerakan stok, filter kategori, dan tandai buku favorit tanpa clutter.</p>
         </div>
 
-        <div class="bento-preview" aria-hidden="true">
-          <div class="bento-hero">
-            <div>
-              <span class="bento-pill">Kurasi • 2026</span>
-              <h2>Arsitektur Clean Go</h2>
-              <span class="bento-chip-cta">14 pcs tersedia</span>
-            </div>
-            <svg width="104" height="80" viewBox="0 0 96 72" fill="none">
-              <rect x="8" y="12" width="50" height="44" rx="7" fill="#FAFAFA" stroke="#111113" stroke-width="2.6"/>
-              <path d="M33 12v44" stroke="#111113" stroke-width="2.6"/>
-              <path d="M16 23h10M16 32h9M40 23h10" stroke="#111113" stroke-width="2.4" stroke-linecap="round"/>
-              <path d="M44 12v14l4-2.8L52 26V12" fill="#111113"/>
-              <circle cx="71" cy="40" r="12" fill="#FAFAFA" stroke="#111113" stroke-width="2.6"/>
-              <circle cx="71" cy="40" r="5" fill="#111113"/>
-              <path d="M80 49l9 10" stroke="#111113" stroke-width="3" stroke-linecap="round"/>
-            </svg>
+        <div class="card-deck-wrap">
+          <div class="card-deck" id="loginCardDeck" role="region" aria-label="Dek kartu buku unggulan Gin Books">
+            <article class="deck-card deck-card--gold" data-idx="0" data-pos="0" tabindex="0" aria-label="Kartu buku Arsitektur Clean Go, klik untuk ganti kartu">
+              <div class="deck-card-info">
+                <span class="deck-card-tag">KURASI · 01</span>
+                <div>
+                  <h2 class="deck-card-title">Arsitektur Clean Go</h2>
+                  <div class="deck-card-meta">Robert C. Martin</div>
+                </div>
+                <div class="deck-card-foot">
+                  <span class="deck-card-pill">14 pcs</span>
+                  <span>2026</span>
+                </div>
+              </div>
+              <div class="deck-card-art" aria-hidden="true">
+                <svg width="86" height="86" viewBox="0 0 96 96" fill="none">
+                  <rect x="12" y="16" width="52" height="62" rx="8" fill="#FAFAFA" stroke="#111113" stroke-width="2.6"/>
+                  <path d="M38 16v62M21 30h10M21 40h8M45 30h11M45 40h9" stroke="#111113" stroke-width="2.4" stroke-linecap="round"/>
+                  <path d="M50 16v18l5-3.5L60 34V16" fill="#111113"/>
+                  <circle cx="71" cy="60" r="13" fill="#FAD337" stroke="#111113" stroke-width="2.6"/>
+                  <circle cx="71" cy="60" r="5" fill="#111113"/>
+                  <path d="M81 70l8 9" stroke="#111113" stroke-width="3" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </article>
+
+            <article class="deck-card deck-card--paper" data-idx="1" data-pos="1" tabindex="0" aria-label="Kartu buku Web API Modern, klik untuk ganti kartu">
+              <div class="deck-card-info">
+                <span class="deck-card-tag">WEB &amp; API</span>
+                <div>
+                  <h2 class="deck-card-title">Web API Modern</h2>
+                  <div class="deck-card-meta">Bima Pratama</div>
+                </div>
+                <div class="deck-card-foot">
+                  <span class="deck-card-pill">7 pcs</span>
+                  <span>REST · GIN</span>
+                </div>
+              </div>
+              <div class="deck-card-art" aria-hidden="true">
+                <svg width="86" height="86" viewBox="0 0 96 96" fill="none">
+                  <path d="M12 72h72" stroke="#111113" stroke-width="2.8" stroke-linecap="round"/>
+                  <rect x="17" y="30" width="16" height="42" rx="4" fill="#F15A24" stroke="#111113" stroke-width="2.6"/>
+                  <rect x="37" y="18" width="16" height="54" rx="4" fill="#111113"/>
+                  <path d="M41 28h8M41 58h8" stroke="#FAFAFA" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M57 24l15-4 11 47-15 4-11-47Z" fill="#FAFAFA" stroke="#111113" stroke-width="2.6"/>
+                </svg>
+              </div>
+            </article>
+
+            <article class="deck-card deck-card--noir" data-idx="2" data-pos="2" tabindex="0" aria-label="Kartu buku PostgreSQL Core, klik untuk ganti kartu">
+              <div class="deck-card-info">
+                <span class="deck-card-tag">BASIS DATA</span>
+                <div>
+                  <h2 class="deck-card-title">PostgreSQL Core</h2>
+                  <div class="deck-card-meta">Lyson Manik</div>
+                </div>
+                <div class="deck-card-foot">
+                  <span class="deck-card-pill">11 pcs</span>
+                  <span>ACID · SQL</span>
+                </div>
+              </div>
+              <div class="deck-card-art" aria-hidden="true">
+                <svg width="86" height="86" viewBox="0 0 96 96" fill="none">
+                  <path d="M14 26c12-6 25-6 34 3 9-9 22-9 34-3v42c-12-6-25-6-34 3-9-9-22-9-34-3V26Z" fill="#2DD4BF" stroke="#FAFAFA" stroke-width="2.5"/>
+                  <path d="M48 29v42M24 38h13M24 48h10M59 38h13M59 48h10" stroke="#111113" stroke-width="2.4" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </article>
           </div>
 
-          <div class="bento-subgrid">
-            <div class="bento-mini bento-mini--orange">
-              <div class="bento-mini-top">
-                <span class="bento-pill" style="margin-bottom:0;">Web &amp; API</span>
-                <svg width="48" height="36" viewBox="0 0 96 72" fill="none">
-                  <path d="M12 56h72" stroke="#111113" stroke-width="3" stroke-linecap="round"/>
-                  <rect x="16" y="20" width="15" height="36" rx="3.5" fill="#FAFAFA" stroke="#111113" stroke-width="2.8"/>
-                  <rect x="34" y="11" width="15" height="45" rx="3.5" fill="#111113"/>
-                  <path d="M52 17l13-4 10 39-13 4-10-39Z" fill="#FAFAFA" stroke="#111113" stroke-width="2.8"/>
-                </svg>
-              </div>
-              <div>
-                <h3>Web API Modern</h3>
-                <span class="mini-meta">Bima Pratama</span>
-              </div>
+          <div class="deck-controls">
+            <div class="deck-dots" id="loginDeckDots" role="group" aria-label="Pilih kartu pratinjau">
+              <button type="button" class="deck-dot is-active" data-dot="0" aria-label="Kartu 1"></button>
+              <button type="button" class="deck-dot" data-dot="1" aria-label="Kartu 2"></button>
+              <button type="button" class="deck-dot" data-dot="2" aria-label="Kartu 3"></button>
             </div>
-
-            <div class="bento-mini bento-mini--teal">
-              <div class="bento-mini-top">
-                <span class="bento-pill" style="margin-bottom:0;">Basis Data</span>
-                <svg width="48" height="36" viewBox="0 0 96 72" fill="none">
-                  <path d="M12 20c11-5 24-5 36 3 12-8 25-8 36-3v35c-11-5-24-5-36 3-12-8-25-8-36-3V20Z" fill="#FAFAFA" stroke="#111113" stroke-width="2.8"/>
-                  <path d="M48 23v35" stroke="#111113" stroke-width="2.8"/>
-                </svg>
-              </div>
-              <div>
-                <h3>PostgreSQL Core</h3>
-                <span class="mini-meta">Lyson Manik</span>
-              </div>
-            </div>
+            <span class="deck-hint">Klik kartu untuk jelajahi</span>
           </div>
         </div>
+      </div>
+
+      <div class="text-loop" id="loginTextLoop">
+        <svg class="text-loop-svg" id="loginTextLoopSvg" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="gin books">
+          <defs>
+            <filter id="loginLoopShadow" filterUnits="userSpaceOnUse" x="-1200" y="-420" width="3600" height="1260">
+              <feGaussianBlur stdDeviation="10"/>
+            </filter>
+            <mask id="loginLoopUnder" maskUnits="userSpaceOnUse" x="-1200" y="-420" width="3600" height="1260">
+              <g id="loginLoopMaskGroup">
+                <path id="loginLoopMaskPath" fill="none" stroke="#ffffff" stroke-width="96" stroke-linecap="round" stroke-linejoin="round" d=""/>
+              </g>
+            </mask>
+          </defs>
+          <text id="loginLoopMeasure" class="text-loop-measure" aria-hidden="true"></text>
+
+          <g id="loginLoopCrossGroup">
+            <path id="loginLoopCrossPath" fill="none" stroke="#EAE6DC" stroke-width="96" stroke-linecap="round" stroke-linejoin="round" d=""/>
+            <text class="text-loop-text" fill="#111113" dominant-baseline="central" aria-hidden="true">
+              <textPath id="loginLoopCrossHead" href="#loginLoopCrossPath" startOffset="0"></textPath>
+            </text>
+            <text class="text-loop-text" fill="#111113" dominant-baseline="central" aria-hidden="true">
+              <textPath id="loginLoopCrossTail" href="#loginLoopCrossPath" startOffset="0"></textPath>
+            </text>
+          </g>
+
+          <g mask="url(#loginLoopUnder)">
+            <g filter="url(#loginLoopShadow)" transform="translate(0 8)">
+              <g id="loginLoopShadowGroup">
+                <path id="loginLoopShadowPath" fill="none" stroke="#000000" stroke-opacity="0.48" stroke-width="96" stroke-linecap="round" stroke-linejoin="round" d=""/>
+              </g>
+            </g>
+          </g>
+
+          <g id="loginLoopMainGroup">
+            <path id="loginLoopPath" fill="none" stroke="#FAD337" stroke-width="96" stroke-linecap="round" stroke-linejoin="round" d=""/>
+            <text class="text-loop-text" fill="#111113" dominant-baseline="central" aria-hidden="true">
+              <textPath id="loginLoopHead" href="#loginLoopPath" startOffset="0"></textPath>
+            </text>
+            <text class="text-loop-text" fill="#111113" dominant-baseline="central" aria-hidden="true">
+              <textPath id="loginLoopTail" href="#loginLoopPath" startOffset="0"></textPath>
+            </text>
+          </g>
+        </svg>
       </div>
 
       <div class="showcase-status">
@@ -623,6 +165,15 @@
     </section>
 
     <section class="form-pane">
+      <div class="mobile-login-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 256 256" fill="none">
+            <path class="brand-g-ring" fill="#FAFAFA" d="M 122 34 A 100 100 0 0 1 208.6 84 L 165.3 109 A 50 50 0 1 0 170.3 147 H 122 V 114 H 220 A 100 100 0 0 1 222 134 A 100 100 0 1 1 122 34 Z"/>
+            <path class="brand-g-fold" fill="#FAD337" d="M 186 24 H 226 A 8 8 0 0 1 234 32 V 72 L 186 24 Z"/>
+          </svg>
+        </span>
+        <span class="brand-wordmark">Gin Books</span>
+      </div>
       <div class="form-head">
         <h2 id="formHeading">Masuk ke Katalog</h2>
         <p id="formSubheading">Gunakan akun terdaftar atau daftar akun baru.</p>
@@ -636,21 +187,21 @@
       </div>
 
       <form id="loginForm">
-        <div class="form-group" id="fullNameGroup" style="display:none;">
+        <div class="form-group is-hidden" id="fullNameGroup">
           <label for="fullName">Nama Lengkap</label>
-          <input type="text" id="fullName" placeholder="Masukkan nama lengkap...">
+          <input type="text" id="fullName" autocomplete="name" enterkeyhint="next" placeholder="Masukkan nama lengkap...">
         </div>
 
         <div class="form-group">
           <label for="username">Username</label>
-          <input type="text" id="username" placeholder="Masukkan username..." required autofocus autocomplete="username">
+          <input type="text" id="username" placeholder="Masukkan username..." required autofocus autocomplete="username" spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="next">
         </div>
 
         <div class="form-group">
           <label for="password">Password</label>
           <div class="input-wrapper">
-            <input type="password" id="password" placeholder="Masukkan password..." required autocomplete="current-password">
-            <button type="button" class="toggle-pwd" onclick="togglePassword()" aria-label="Tampilkan atau sembunyikan password">
+            <input type="password" id="password" placeholder="Masukkan password..." required autocomplete="current-password" enterkeyhint="done">
+            <button type="button" class="toggle-pwd" id="togglePwdBtn" aria-label="Tampilkan atau sembunyikan password">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
               </svg>
@@ -663,10 +214,10 @@
 
       <div class="mode-switch">
         <span id="modePrompt">Belum punya akun?</span>
-        <button type="button" id="modeToggleBtn" onclick="toggleAuthMode()">Daftar di sini</button>
+        <button type="button" id="modeToggleBtn">Daftar di sini</button>
       </div>
 
-      <div class="mascot-stage" id="mascotStage" role="button" tabindex="0" aria-label="Maskot penjaga katalog interaktif" onclick="waveMascot()">
+      <div class="mascot-stage" id="mascotStage" role="button" tabindex="0" aria-label="Maskot penjaga katalog interaktif" >
         <div class="mascot-frame" id="mascotFrame">
           <svg class="mascot-svg" viewBox="0 0 88 74" fill="none" aria-hidden="true">
             <g class="mascot-head">
@@ -707,179 +258,6 @@
     </section>
   </main>
 
-  <script>
-    let isRegisterMode = false;
-
-    const mascotStage = document.getElementById('mascotStage');
-    const mascotFrame = document.getElementById('mascotFrame');
-    const mascotTitle = document.getElementById('mascotTitle');
-    const mascotDesc = document.getElementById('mascotDesc');
-    const usernameInput = document.getElementById('username');
-    const passwordInput = document.getElementById('password');
-
-    function setMascotState(state, title, desc) {
-      mascotStage.classList.remove('is-hiding', 'is-peeking', 'is-happy', 'is-confused');
-      if (state) mascotStage.classList.add(state);
-      if (title) mascotTitle.textContent = title;
-      if (desc) mascotDesc.textContent = desc;
-    }
-
-    function waveMascot() {
-      mascotStage.classList.remove('is-waving');
-      void mascotStage.offsetWidth;
-      mascotStage.classList.add('is-waving');
-      setMascotState('', 'Halo! Siap Membaca?', 'Ketik username & password untuk membuka katalog bukumu.');
-    }
-
-    mascotStage.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        waveMascot();
-      }
-    });
-
-    function updateEyesFollow(val) {
-      const shift = Math.max(-3.5, Math.min(3.5, ((val.length % 16) - 6) * 0.45));
-      mascotFrame.style.setProperty('--look-x', shift.toFixed(1) + 'px');
-      mascotFrame.style.setProperty('--look-y', '1.2px');
-    }
-
-    usernameInput.addEventListener('focus', () => {
-      updateEyesFollow(usernameInput.value);
-      setMascotState('', 'Mengenali Akun...', 'Aku mengikuti ketikanmu — isi nama pengguna terdaftar.');
-    });
-    usernameInput.addEventListener('input', () => updateEyesFollow(usernameInput.value));
-    usernameInput.addEventListener('blur', () => {
-      mascotFrame.style.setProperty('--look-x', '0px');
-      mascotFrame.style.setProperty('--look-y', '0px');
-    });
-
-    function syncPasswordPrivacyState() {
-      if (passwordInput.type === 'text') {
-        setMascotState('is-peeking', 'Mode Intip Aktif', 'Satu mata mengintip — klik ikon mata lagi untuk menyembunyikan.');
-      } else {
-        setMascotState('is-hiding', 'Mata Tertutup Rapat', 'Privasi aman — aku tidak melihat password yang kamu ketik.');
-      }
-    }
-
-    passwordInput.addEventListener('focus', syncPasswordPrivacyState);
-    passwordInput.addEventListener('blur', () => {
-      setMascotState('', 'Pustakawan Siaga', 'Siap menemani masuk — aku otomatis menutup mata saat password diketik.');
-    });
-
-    function togglePassword() {
-      passwordInput.type = passwordInput.type === 'password' ? 'text' : 'password';
-      passwordInput.focus();
-      syncPasswordPrivacyState();
-    }
-
-    function showAlert(msg, isSuccess = false) {
-      const alertBox = document.getElementById('errorAlert');
-      alertBox.className = isSuccess ? 'alert-error alert-success' : 'alert-error';
-      document.getElementById('errorMessage').innerText = msg;
-      alertBox.style.display = 'flex';
-    }
-
-    function toggleAuthMode(forceLogin) {
-      isRegisterMode = typeof forceLogin === 'boolean' ? !forceLogin : !isRegisterMode;
-      document.getElementById('fullNameGroup').style.display = isRegisterMode ? 'block' : 'none';
-      document.getElementById('formHeading').innerText = isRegisterMode ? 'Buat Akun Baru' : 'Masuk ke Katalog';
-      document.getElementById('formSubheading').innerText = isRegisterMode
-        ? 'Daftar cepat untuk mengelola koleksi dan bookmark.'
-        : 'Gunakan akun terdaftar atau daftar akun baru.';
-      document.getElementById('loginBtn').innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk ke Sistem';
-      document.getElementById('modePrompt').innerText = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
-      document.getElementById('modeToggleBtn').innerText = isRegisterMode ? 'Masuk di sini' : 'Daftar di sini';
-      document.getElementById('errorAlert').style.display = 'none';
-    }
-
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const errorAlert = document.getElementById('errorAlert');
-      const loginBtn = document.getElementById('loginBtn');
-
-      const username = document.getElementById('username').value.trim();
-      const password = document.getElementById('password').value.trim();
-      const full_name = document.getElementById('fullName').value.trim();
-
-      if (!username || !password) {
-        showAlert('Username dan password wajib diisi');
-        return;
-      }
-
-      errorAlert.style.display = 'none';
-      loginBtn.disabled = true;
-      loginBtn.innerText = isRegisterMode ? 'Mendaftarkan...' : 'Memverifikasi...';
-
-      const endpoint = isRegisterMode ? '/api/register' : '/api/login';
-      const payload = isRegisterMode ? { username, password, full_name } : { username, password };
-
-      try {
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        const data = await response.json();
-
-        if (response.ok && data.status === 'success') {
-          if (isRegisterMode) {
-            toggleAuthMode(true);
-            document.getElementById('username').value = username;
-            document.getElementById('password').value = '';
-            loginBtn.disabled = false;
-            showAlert('Registrasi berhasil! Silakan masuk dengan akun baru Anda.', true);
-            return;
-          }
-          if (data.token) {
-            localStorage.setItem('auth_token', data.token);
-          }
-          if (data.data) {
-            localStorage.setItem('user_profile', JSON.stringify(data.data));
-          }
-
-          setMascotState('is-happy', 'Berhasil Masuk!', 'Membuka ruang kerja katalog Gin Books...');
-          loginBtn.innerText = 'Berhasil! Mengalihkan...';
-          setTimeout(() => {
-            window.location.href = '/';
-          }, 300);
-        } else {
-          setMascotState('is-confused', 'Ups, Periksa Lagi', 'Username atau password belum cocok — coba periksa kembali.');
-          showAlert(data.message || (isRegisterMode ? 'Registrasi gagal' : 'Username atau password salah'));
-          loginBtn.disabled = false;
-          loginBtn.innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk ke Sistem';
-        }
-      } catch (err) {
-        showAlert('Gagal terhubung ke server. Pastikan backend aktif.');
-        loginBtn.disabled = false;
-        loginBtn.innerText = isRegisterMode ? 'Daftar Akun Baru' : 'Masuk ke Sistem';
-      }
-    });
-
-    (function initShowcaseParallax() {
-      const pane = document.querySelector('.showcase-pane');
-      if (!pane || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      let rafId = null;
-      let targetX = 0;
-      let targetY = 0;
-      pane.addEventListener('pointermove', (e) => {
-        const rect = pane.getBoundingClientRect();
-        targetX = (((e.clientX - rect.left) / rect.width) - 0.5) * 14;
-        targetY = (((e.clientY - rect.top) / rect.height) - 0.5) * 14;
-        if (!rafId) {
-          rafId = requestAnimationFrame(() => {
-            pane.style.setProperty('--px', targetX.toFixed(2) + 'px');
-            pane.style.setProperty('--py', targetY.toFixed(2) + 'px');
-            rafId = null;
-          });
-        }
-      });
-      pane.addEventListener('pointerleave', () => {
-        pane.style.setProperty('--px', '0px');
-        pane.style.setProperty('--py', '0px');
-      });
-    })();
-  </script>
+  <script src="/static/js/login.js" defer></script>
 </body>
 </html>

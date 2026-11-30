@@ -9,6 +9,7 @@ import (
 type UserRepository interface {
 	FindByUsername(username string) (*models.User, error)
 	Create(user *models.User) error
+	Update(user *models.User) error
 }
 
 type userRepository struct {
@@ -32,4 +33,9 @@ func (r *userRepository) FindByUsername(username string) (*models.User, error) {
 // Create menyimpan user baru ke database.
 func (r *userRepository) Create(user *models.User) error {
 	return r.db.Create(user).Error
+}
+
+// Update memperbarui profil user ke database.
+func (r *userRepository) Update(user *models.User) error {
+	return r.db.Save(user).Error
 }
