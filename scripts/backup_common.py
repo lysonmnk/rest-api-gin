@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hashlib
 import json
 import ntpath
@@ -246,12 +247,17 @@ def parse_checksum_file(checksum_path: Path) -> dict[str, str]:
 
 def _check_manifest_value_safe(path_label: str, val: Any) -> None:
     if isinstance(val, str):
+        if "\x00" in val:
+            raise BackupError(f"Forbidden null byte in manifest field {path_label!r}")
         for pat in FORBIDDEN_MANIFEST_VALUE_PATTERNS:
             if pat.search(val):
                 raise BackupError(f"Forbidden credential or connection string pattern in manifest field {path_label!r}")
     elif isinstance(val, dict):
         for k, v in val.items():
-            lower = str(k).lower()
+            key_str = str(k)
+            if "\x00" in key_str:
+                raise BackupError(f"Forbidden null byte in manifest key {k!r}")
+            lower = key_str.lower()
             for frag in FORBIDDEN_MANIFEST_KEY_FRAGMENTS:
                 if frag in lower:
                     raise BackupError(f"Forbidden sensitive key {k!r} in manifest")
@@ -286,6 +292,10 @@ def validate_manifest_schema(manifest: Any) -> dict[str, Any]:
     created_at = manifest["created_at_utc"]
     if not isinstance(created_at, str) or not UTC_ISO8601_RE.match(created_at):
         raise BackupError(f"Invalid manifest 'created_at_utc' timestamp: {created_at!r}")
+    try:
+        datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise BackupError(f"Invalid manifest 'created_at_utc' calendar/time value: {created_at!r}") from exc
 
     if not isinstance(manifest["database_name"], str):
         raise BackupError("Manifest 'database_name' must be a string")

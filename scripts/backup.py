@@ -287,7 +287,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--app-service", default="app", help="Application Compose service name.")
     parser.add_argument("--db-name", default=os.environ.get("DB_NAME", "gin_books_db"), help="PostgreSQL database name.")
     parser.add_argument("--db-user", default=os.environ.get("DB_USER", "postgres"), help="PostgreSQL username.")
-    parser.add_argument("--backup-id", default=None, help="Optional explicit backup identifier.")
+    parser.add_argument(
+        "--backup-id",
+        default=None,
+        help=(
+            "Optional explicit backup identifier (single-segment ASCII, no '..', cannot overwrite existing backup). "
+            "When omitted, defaults to 'gin-books-backup-YYYYMMDD-HHMMSS-ffffff-<8hex>' (UTC)."
+        ),
+    )
     parser.add_argument(
         "--pause-app",
         action="store_true",

@@ -115,14 +115,15 @@ Panduan lengkap pencadangan, verifikasi integritas SHA-256, dan pemulihan aman k
 
 ```bash
 # Buat paket backup konsisten PostgreSQL (-Fc) + PDF storage
+# Default ID otomatis: gin-books-backup-YYYYMMDD-HHMMSS-ffffff-<8hex>
 python3 scripts/backup.py --output-dir ./backups --pause-app
 
-# Verifikasi integritas checksum, manifest, dan keamanan arsip
-python3 scripts/verify_backup.py --backup-dir ./backups/gin-books-backup-<TIMESTAMP>
+# Verifikasi integritas checksum, manifest, dan keamanan arsip (ganti <BACKUP_ID> dengan nama folder backup)
+python3 scripts/verify_backup.py --backup-dir ./backups/<BACKUP_ID>
 
 # Restore aman ke database BARU dan staging PDF terpisah (tidak menimpa data production)
-python3 scripts/restore_db.py --backup-dir ./backups/gin-books-backup-<TIMESTAMP> --target-db gin_books_restore_<TIMESTAMP>
-python3 scripts/restore_pdf.py --backup-dir ./backups/gin-books-backup-<TIMESTAMP> --staging-dir ./restore-staging/pdfs-<TIMESTAMP>
+python3 scripts/restore_db.py --backup-dir ./backups/<BACKUP_ID> --target-db gin_books_restore_<TIMESTAMP>
+python3 scripts/restore_pdf.py --backup-dir ./backups/<BACKUP_ID> --staging-dir ./restore-staging/<BACKUP_ID>-pdfs
 ```
 
 ## Admin Bootstrap di Production

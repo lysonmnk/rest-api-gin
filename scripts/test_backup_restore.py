@@ -29,9 +29,14 @@ from backup_common import (  # noqa: E402
     MANIFEST_NAME,
     PDF_ARCHIVE_NAME,
     POSTGRES_DUMP_NAME,
+    _copy_member_stream,
+    safe_extract_tar,
     sha256_file,
     validate_db_name,
+    validate_manifest_schema,
+    validate_tar_archive,
     verify_backup_dir,
+    write_manifest,
 )
 from restore_db import main as restore_db_main, restore_database  # noqa: E402
 from restore_pdf import main as restore_pdf_main, restore_pdfs  # noqa: E402
@@ -375,6 +380,82 @@ class BackupRestoreTests(unittest.TestCase):
             self.assertEqual(verify_main(["--backup-dir", str(b_clean)]), 0)
             self.assertEqual(verify_main(["--backup-dir", str(b_man)]), 1)
 
+            # 8. Direct artifact corruption & deletion (checksums/manifest untouched)
+            b_corrupt_dump = create_backup(output_dir=out_dir, backup_id="b-corrupt-dump", pause_app=True, runner=runner)
+            (b_corrupt_dump / POSTGRES_DUMP_NAME).write_bytes(b"TAMPERED_DUMP_BYTES")
+            with self.assertRaises(BackupError) as ctx_cd:
+                verify_backup_dir(b_corrupt_dump)
+            self.assertIn("Checksum mismatch", str(ctx_cd.exception))
+
+            b_deleted_pdf = create_backup(output_dir=out_dir, backup_id="b-deleted-pdf", pause_app=True, runner=runner)
+            (b_deleted_pdf / PDF_ARCHIVE_NAME).unlink()
+            with self.assertRaises(BackupError) as ctx_dp:
+                verify_backup_dir(b_deleted_pdf)
+            self.assertIn("missing", str(ctx_dp.exception).lower())
+
+            # 9. Nonexistent directory & regular-file path rejected cleanly without side effects
+            nonexistent = out_dir / "does-not-exist-bkp"
+            before_entries = set(out_dir.iterdir())
+            with self.assertRaises(BackupError) as ctx_ne:
+                verify_backup_dir(nonexistent)
+            self.assertIn("does not exist", str(ctx_ne.exception))
+            self.assertFalse(nonexistent.exists())
+            self.assertEqual(set(out_dir.iterdir()), before_entries)
+
+            not_a_dir = out_dir / "regular_file.txt"
+            not_a_dir.write_text("not a dir", encoding="utf-8")
+            with self.assertRaises(BackupError):
+                verify_backup_dir(not_a_dir)
+
+    def test_manifest_semantic_utc_timestamps_and_null_bytes(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            base = valid_manifest_dict("ts-test", "a" * 64, "b" * 64)
+
+            # Valid timestamps (standard UTC & leap-year Feb 29) and normal metadata strings
+            for ts in ("2026-11-30T10:00:00Z", "2024-02-29T23:59:59Z"):
+                m_ok = dict(
+                    base,
+                    created_at_utc=ts,
+                    postgres_version="PostgreSQL 16.4 (Debian 16.4-1.pgdg120+1)",
+                    pdf_source="local:/var/backups/pdfs",
+                )
+                validate_manifest_schema(m_ok)
+                written = write_manifest(tdir, m_ok)
+                self.assertTrue(written.is_file())
+
+            # Invalid calendar / time / timezone formats rejected in both write_manifest and validate_manifest_schema
+            bad_timestamps = (
+                "2026-13-01T00:00:00Z",    # invalid month
+                "2026-00-10T00:00:00Z",    # zero month
+                "2026-04-31T00:00:00Z",    # invalid day in April
+                "2026-02-29T12:00:00Z",    # non-leap-year Feb 29
+                "2026-05-01T24:00:00Z",    # invalid hour
+                "2026-05-01T12:60:00Z",    # invalid minute
+                "2026-05-01T12:00:60Z",    # invalid second
+                "2026-05-01T12:00:00",     # missing Z
+                "2026-05-01T12:00:00+00:00",  # unexpected UTC offset
+                "2026-05-01T12:00:00+07:00",  # unexpected offset
+            )
+            for bad_ts in bad_timestamps:
+                bad_man = dict(base, created_at_utc=bad_ts)
+                with self.assertRaises(BackupError):
+                    validate_manifest_schema(bad_man)
+                with self.assertRaises(BackupError):
+                    write_manifest(tdir, bad_man)
+
+            # Null bytes rejected across free-form string metadata fields consistently
+            for field, val in (
+                ("postgres_version", "PostgreSQL 16.4\x00injected"),
+                ("pdf_source", "docker-volume:app:/app/uploads/pdfs\x00"),
+                ("git_commit", "abc1234\x00"),
+            ):
+                nul_man = dict(base, **{field: val})
+                with self.assertRaises(BackupError):
+                    validate_manifest_schema(nul_man)
+                with self.assertRaises(BackupError):
+                    write_manifest(tdir, nul_man)
+
     def test_db_restore_streaming_safety_and_partial_failure(self):
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td) / "backups"
@@ -481,6 +562,120 @@ class BackupRestoreTests(unittest.TestCase):
                     restore_pdfs(backup_dir=b_spec, staging_dir=stage_target)
                 self.assertFalse(stage_target.exists())
 
+            # Real GNU sparse PAX metadata archive entry rejected by actual validate_tar_archive() / restore_pdfs()
+            def write_gnu_sparse_pax(tf: tarfile.TarFile):
+                # Use PAX format entry carrying GNU.sparse.* extended headers
+                pass
+
+            b_sparse = root / "b_sparse"
+            b_sparse.mkdir()
+            (b_sparse / POSTGRES_DUMP_NAME).write_bytes(b"PGDMP_OK")
+            sparse_arch = b_sparse / PDF_ARCHIVE_NAME
+            with tarfile.open(sparse_arch, mode="w:gz", format=tarfile.PAX_FORMAT) as tf:
+                ti = tarfile.TarInfo(name="sparse_book.pdf")
+                ti.size = 4
+                ti.pax_headers = {"GNU.sparse.size": "1048576", "GNU.sparse.numbytes": "4"}
+                tf.addfile(ti, io.BytesIO(b"%PDF"))
+            d1_s = sha256_file(b_sparse / POSTGRES_DUMP_NAME)
+            d2_s = sha256_file(sparse_arch)
+            (b_sparse / CHECKSUMS_NAME).write_text(
+                f"{d1_s}  {POSTGRES_DUMP_NAME}\n{d2_s}  {PDF_ARCHIVE_NAME}\n", encoding="utf-8"
+            )
+            (b_sparse / MANIFEST_NAME).write_text(
+                json.dumps(valid_manifest_dict("b_sparse", d1_s, d2_s)), encoding="utf-8"
+            )
+            with self.assertRaises(BackupError) as ctx_sparse:
+                validate_tar_archive(sparse_arch)
+            self.assertIn("sparse", str(ctx_sparse.exception).lower())
+            sparse_stage = staging / "bad_sparse"
+            with self.assertRaises(BackupError):
+                restore_pdfs(backup_dir=b_sparse, staging_dir=sparse_stage)
+            self.assertFalse(sparse_stage.exists())
+
+            # Real _copy_member_stream() byte-counter mismatch & overflow tests (NO mock of _copy_member_stream)
+            # 1a. Underlying stream returns fewer bytes than header member.size (20 B vs 1000 B declared)
+            class _ShortStreamTar:
+                def __init__(self, payload: bytes) -> None:
+                    self._payload = payload
+
+                def extractfile(self, _member: tarfile.TarInfo) -> io.BytesIO:
+                    return io.BytesIO(self._payload)
+
+            short_ti = tarfile.TarInfo(name="truncated.pdf")
+            short_ti.size = 1000
+            out_trunc = io.BytesIO()
+            with self.assertRaises(BackupError) as ctx_trunc:
+                _copy_member_stream(
+                    _ShortStreamTar(b"A" * 20),  # type: ignore[arg-type]
+                    short_ti,
+                    out_trunc,
+                    limits=ArchiveLimits(max_file_bytes=2000, max_total_bytes=4000),
+                    total_actual_before=0,
+                )
+            self.assertIn("size mismatch", str(ctx_trunc.exception))
+            self.assertEqual(len(out_trunc.getvalue()), 20)
+
+            # 1b. Stream emitting more bytes than header member.size within limit still fails size mismatch
+            out_longer = io.BytesIO()
+            longer_ti = tarfile.TarInfo(name="extra_bytes.pdf")
+            longer_ti.size = 50
+            with self.assertRaises(BackupError) as ctx_longer:
+                _copy_member_stream(
+                    _ShortStreamTar(b"C" * 80),  # type: ignore[arg-type]
+                    longer_ti,
+                    out_longer,
+                    limits=ArchiveLimits(max_file_bytes=2000, max_total_bytes=4000),
+                    total_actual_before=0,
+                )
+            self.assertIn("size mismatch", str(ctx_longer.exception))
+            self.assertEqual(len(out_longer.getvalue()), 80)
+
+            # 1c. Real tar.gz file truncated mid-member rejected by real validate_tar_archive()
+            trunc_gz_path = root / "truncated_member.tar.gz"
+            tar_buf = io.BytesIO()
+            with tarfile.open(fileobj=tar_buf, mode="w:") as tf_raw:
+                ti = tarfile.TarInfo(name="truncated.pdf")
+                ti.size = 1000
+                tf_raw.addfile(ti, io.BytesIO(b"A" * 1000))
+            import gzip as _gzip
+
+            trunc_gz_path.write_bytes(_gzip.compress(tar_buf.getvalue()[: 512 + 20]))
+            with self.assertRaises(BackupError):
+                validate_tar_archive(trunc_gz_path)
+
+            # 2. Stream attempting to exceed max_file_bytes & max_total_bytes rejected before writing bytes
+            over_buf = io.BytesIO()
+            with tarfile.open(fileobj=over_buf, mode="w:") as tf_over:
+                ti2 = tarfile.TarInfo(name="over.pdf")
+                ti2.size = 200
+                tf_over.addfile(ti2, io.BytesIO(b"B" * 200))
+            out_over = io.BytesIO()
+            with tarfile.open(fileobj=io.BytesIO(over_buf.getvalue()), mode="r:") as tf_read:
+                m_over = tf_read.next()
+                with self.assertRaises(BackupError) as ctx_mf:
+                    _copy_member_stream(
+                        tf_read,
+                        m_over,
+                        out_over,
+                        limits=ArchiveLimits(max_file_bytes=100, max_total_bytes=400),
+                        total_actual_before=0,
+                    )
+                self.assertIn("exceeds per-file limit", str(ctx_mf.exception))
+                self.assertEqual(len(out_over.getvalue()), 0)
+
+            with tarfile.open(fileobj=io.BytesIO(over_buf.getvalue()), mode="r:") as tf_read2:
+                m_over2 = tf_read2.next()
+                with self.assertRaises(BackupError) as ctx_mt:
+                    _copy_member_stream(
+                        tf_read2,
+                        m_over2,
+                        out_over,
+                        limits=ArchiveLimits(max_file_bytes=200, max_total_bytes=250),
+                        total_actual_before=100,
+                    )
+                self.assertIn("exceeds total limit", str(ctx_mt.exception))
+                self.assertEqual(len(out_over.getvalue()), 0)
+
             # Corrupted tar.gz bytes
             b_corrupt = root / "b_corrupt"
             b_corrupt.mkdir()
@@ -558,12 +753,40 @@ class BackupRestoreTests(unittest.TestCase):
             runner, _, _ = self._mock_runner_factory()
             b_ok = create_backup(output_dir=out_dir, backup_id="pdf-ok-bkp", pause_app=True, runner=runner)
 
-            # Simulate declared-size mismatch during extraction after validation passes -> no residue left
+            # Mid-stream write failure after staging dir creation cleans up newly created staging dir
             new_fail_stage = staging / "extract_fail_new"
-            with mock.patch("backup_common._copy_member_stream", side_effect=BackupError("size mismatch")):
+            orig_open = Path.open
+
+            def fail_second_file_open(path_self: Path, mode: str = "r", *args, **kwargs):
+                if path_self.name == "book_2_200.pdf" and "w" in mode:
+                    raise OSError("simulated mid-extraction disk write error")
+                return orig_open(path_self, mode, *args, **kwargs)
+
+            with mock.patch.object(Path, "open", new=fail_second_file_open):
                 with self.assertRaises(BackupError):
                     restore_pdfs(backup_dir=b_ok, staging_dir=new_fail_stage)
             self.assertFalse(new_fail_stage.exists())
+
+            # Extraction failure + cleanup failure in real safe_extract_tar() preserves BOTH errors & __cause__
+            fail_clean_stage = staging / "extract_and_cleanup_fail"
+            orig_rmtree = __import__("shutil").rmtree
+
+            def fail_target_rmtree(path, *args, **kwargs):
+                if Path(path) == fail_clean_stage:
+                    raise PermissionError("simulated rmtree permission denied")
+                return orig_rmtree(path, *args, **kwargs)
+
+            with (
+                mock.patch.object(Path, "open", new=fail_second_file_open),
+                mock.patch("backup_common.shutil.rmtree", side_effect=fail_target_rmtree),
+            ):
+                with self.assertRaises(BackupError) as ctx_clean:
+                    safe_extract_tar(b_ok / PDF_ARCHIVE_NAME, fail_clean_stage)
+            self.assertIn("Archive extraction failed", str(ctx_clean.exception))
+            self.assertIn("staging cleanup failed", str(ctx_clean.exception))
+            self.assertIn("simulated rmtree permission denied", str(ctx_clean.exception))
+            self.assertIsNotNone(ctx_clean.exception.__cause__)
+            self.assertIn("simulated mid-extraction disk write error", str(ctx_clean.exception.__cause__))
 
             # Pre-existing empty staging directory is preserved on failure, partial contents removed
             existing_empty_stage = staging / "existing_empty"

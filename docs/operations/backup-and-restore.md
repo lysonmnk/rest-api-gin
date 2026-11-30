@@ -44,7 +44,8 @@ Dokumen ini menjelaskan prosedur operasional resmi untuk pencadangan (*backup*),
   python3 scripts/backup.py --output-dir ./backups --pause-app
   ```
   - Hanya jika container `app` awalnya sedang berjalan, skrip menghentikannya sementara selama pengambilan `pg_dump` dan arsip PDF lalu menyalakannya kembali dalam blok `finally`. Jika container awalnya mati, skrip **tidak** menyalakannya secara diam-diam.
-  - *Batasan jaminan:* `--pause-app` mencegah transaksi aplikasi baru menulis ke DB dan PDF selama snapshot, tetapi apabila backup gagal dan restart `app` juga gagal, skrip keluar dengan kode bukan nol serta melaporkan kedua kegagalan tanpa menyembunyikan galat awal; paket backup tidak boleh dianggap selesai operasional jika pemulihan service `app` gagal.
+  - **Application write quiescence vs. Global database write quiescence:** Menghentikan container `app` melalui `--pause-app` hanya menghentikan operasi tulis dari instance aplikasi Gin (*application write quiescence*) selama snapshot berlangsung. Langkah ini **tidak** menghentikan klien PostgreSQL eksternal langsung, sesi admin `psql`, container lain, sidecar, atau proses latar belakang lain yang memiliki kredensial dan akses jaringan ke PostgreSQL (*global database write quiescence*). Oleh karena itu, `--pause-app` saja belum menjamin penghentian tulis database secara global; bila diperlukan snapshot terkoordinasi penuh, operator harus memastikan tidak ada writer database atau penyimpanan PDF lain yang aktif selama jendela backup.
+  - *Batasan pemulihan layanan:* Apabila backup gagal dan restart `app` juga gagal, skrip keluar dengan kode bukan nol serta melaporkan kedua kegagalan tanpa menyembunyikan galat awal; paket backup tidak boleh dianggap selesai operasional jika pemulihan service `app` gagal.
 
 ### 5. Verifikasi Integritas, Batas Arsip & Model Ancaman
 Verifikasi paket backup sebelum arsip disimpan atau dipakai restore:
