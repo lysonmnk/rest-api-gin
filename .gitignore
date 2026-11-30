@@ -6,3 +6,26 @@ gin-books-macos
 books.db
 .vscode/
 graphify-out/
+uploads/
+
+# Backup & Restore Staging Artifacts (jangan pernah commit data/backup ke Git)
+backups/
+restore-staging/
+*.dump
+SHA256SUMS
+__pycache__/
+*.pyc
+
+# Environment & Secret Files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.secret
+*credentials*.json
+*secret*.json
+docker-compose.override.yml
